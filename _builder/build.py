@@ -2060,7 +2060,8 @@ def region_analysis(sido, facs, depth):
         if not v:
             continue
         ps = [_single(f) for f in v if _single(f)]
-        nb_rows.append(f'<tr{" class=\'me\'" if sd == sido else ""}><th scope="row"><a href="{r}{region_url(sd)}">{E(SIDO_SHORT.get(sd, sd))}</a></th><td class="num">{len(v)}곳</td>'
+        me_cls = ' class="me"' if sd == sido else ""
+        nb_rows.append(f'<tr{me_cls}><th scope="row"><a href="{r}{region_url(sd)}">{E(SIDO_SHORT.get(sd, sd))}</a></th><td class="num">{len(v)}곳</td>'
                        f'<td class="num">{sum(1 for f in v if f["kind"] == "공설")}곳</td><td class="num">{len(ps)}곳</td><td class="num">{fmt_won(_rmed(ps)) if ps else "–"}</td></tr>')
     nb = ""
     if len(nb_rows) > 1:
