@@ -82,10 +82,11 @@
     }
   },
   "adsense_clients": [
-    "ca-pub-7875289894722650",
     "ca-pub-7938956361770773"
   ],
   "adsense_account": "ca-pub-7938956361770773",
+  "adsense_review_mode": true,
+  "_adsense_review_mode_설명": "애드센스 승인 전까지 true. 장례식장 개별 페이지를 검색 제외로 만듭니다. 승인 뒤 false 로 바꾸면 다시 검색에 나옵니다.",
   "partner": {
     "_설명": "추천 추모공원·감사 선물 설정. gifts 의 name·value 를 고치면 사이트 전체에 함께 바뀝니다. min·max(계약 금액, 원)는 사이트에 보이지 않고, 통계의 상담 관리에서 감사 선물을 자동으로 고를 때만 씁니다.",
     "member_code": "O2UNYON3",

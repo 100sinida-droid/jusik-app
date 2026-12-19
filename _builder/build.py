@@ -1109,7 +1109,7 @@ EMBLEM = ('<svg class="emblem" width="48" height="48" viewBox="0 0 48 48" aria-h
 
 
 # 제휴 추모공원 배너는 수도권 봉안당 목록에만 (가이드·도구·장례식장 등 정보 페이지에는 넣지 않음)
-BANNER_PATHS = ("area/seoul/", "area/gyeonggi/", "area/incheon/", "pages/recommend.html")
+BANNER_PATHS = ("pages/recommend.html",)
 
 
 def quick_fab(r, path):
@@ -1344,6 +1344,8 @@ def seo_url(p):
     return p
 
 
+# 애드센스 심사 모드: config.json 의 adsense_review_mode 가 true 이면 장례식장 개별 페이지를 검색 제외로 만든다(화장장은 그대로)
+REVIEW_MODE = bool(CONFIG.get("adsense_review_mode"))
 NOINDEX_WRITTEN = []   # 검색 제외(noindex)로 만든 페이지: 사이트맵에서도 뺀다
 
 
@@ -1879,7 +1881,7 @@ def page_facility(out, f, same_sgg, same_sido):
                                             f"{sg} 봉안당", f"{sg} 납골당", f"{SIDO_SHORT.get(f['sido'], f['sido'])} 납골당"]}
     write(out, facility_url(f), layout(facility_url(f), f"{f['name']} 참배시간·가격·위치·주차 ({SIDO_SHORT.get(f['sido'], f['sido'])} {f['sigungu']})", desc, body,
                                        crumbs=[(f["sido"], region_url(f["sido"])), (f["sigungu"], region_url(f["sido"], f["sigungu"])), (f["name"], None)],
-                                       jsonld=[place_ld, faq_ld], depth=depth, noindex=fac_info_score(f) <= 1))
+                                       jsonld=[place_ld, faq_ld], depth=depth, noindex=fac_info_score(f) <= 3))
 
 
 def fac_price_context(f, r):
@@ -1955,7 +1957,7 @@ def page_sigungu(out, sido, sgg, facs):
     SEO_OVERRIDE[path] = {"title": f"{short} 봉안당·납골당 {len(facs)}곳 가격·위치·참배시간", "faq": faq,
                           "desc": f"{place} 봉안당(납골당) {len(facs)}곳(공설 {len(pub)}·사설 {len(facs) - len(pub)})의 가격, 위치, 주차, 안치기간을 비교하고 시설별 참배 시간 안내를 확인하세요.",
                           "kw": [f"{short} 봉안당", f"{short} 납골당", f"{short} 봉안당 가격", f"{short} 납골당 가격", f"{short} 납골당 추천", f"{short} 공설 봉안당", f"{short} 추모공원"]}
-    write(out, path, layout(path, f"{short} 봉안당·납골당", place, body, crumbs=[(sido, region_url(sido)), (sgg, None)], depth=depth))
+    write(out, path, layout(path, f"{short} 봉안당·납골당", place, body, crumbs=[(sido, region_url(sido)), (sgg, None)], depth=depth, noindex=len(priced) < 2))
 
 
 # ---------------------------------------------------------------------------
@@ -2022,7 +2024,7 @@ def region_analysis(sido, facs, depth):
         mp, mq = _rmed(ps_pub), _rmed(ps_pri)
         s1 += f"가격이 공개된 곳만 보면 개인단 가장 싼 자리 기준 중간값이 공설 {fmt_won(mp)}, 사설 {fmt_won(mq)}으로 "
         ratio = mq / mp
-        s1 += (f"사설이 {ratio:.0f}배 넘게 비쌉니다. 공설은 지자체가 사용료를 낮게 정해 두기 때문이며, 대신 이용 자격이 까다롭습니다. " if ratio >= 10
+        s1 += (f"사설이 {int(ratio)}배 넘게 비쌉니다. 공설은 지자체가 사용료를 낮게 정해 두기 때문이며, 대신 이용 자격이 까다롭습니다. " if ratio >= 10
                else f"사설이 약 {ratio:.1f}배 비쌉니다. " if ratio > 1.15 else "큰 차이가 없습니다. ")
     elif ps_pri:
         s1 += f"가격이 공개된 사설 시설의 개인단 가장 싼 자리 중간값은 {fmt_won(_rmed(ps_pri))}입니다. "
@@ -2115,7 +2117,7 @@ def sgg_compare(sido, place, facs, depth):
     if ps and pa:
         m, ma = _rmed(ps), _rmed(pa)
         cmp = "비슷합니다" if abs(m - ma) <= ma * 0.15 else ("낮습니다" if m < ma else "높습니다")
-        lines.append(f"가격이 공개된 {len(ps)}곳의 개인단 가장 싼 자리 중간값은 {fmt_won(m)}로, {short} 전체 중간값 {fmt_won(ma)}보다 {cmp}.")
+        lines.append(f"가격이 공개된 {len(ps)}곳의 개인단 가장 싼 자리 중간값은 {fmt_won(m)}{josa(fmt_won(m), '으로', '로')}, {short} 전체 중간값 {fmt_won(ma)}보다 {cmp}.")
     elif not ps:
         lines.append("이 지역은 가격을 공개한 시설이 없어 시설마다 전화로 분양가와 관리비를 확인해야 합니다.")
     if pub:
@@ -2924,7 +2926,7 @@ def page_funeral_detail(out, x, items):
               + f'<a href="{r}tools/49jae.html"><strong>삼우제·49재 날짜</strong><span>별세일만 넣으면 바로 계산</span></a>'
               + f'<a href="{r}tools/after-death.html"><strong>장례 후 할 일</strong><span>사망신고·상속 기한 체크리스트</span></a></div></section>')
     kind_word = "화장장" if is_cre else "장례식장"
-    lead = (f"{x['name']}은(는) {short} {x['sigungu']}에 있는 {'화장시설' if is_cre else '장례식장'}입니다. "
+    lead = (f"{x['name']}{josa(x['name'], '은', '는')} {short} {x['sigungu']}에 있는 {'화장시설' if is_cre else '장례식장'}입니다. "
             + ("전화번호, 주차, 화장 비용과 가는 길을 정리했습니다." if is_cre else "빈소 사용료, 안치료, 주차, 전화번호와 가는 길을 정리했습니다."))
     mb_detail = ""
     if not is_cre:
@@ -2993,7 +2995,7 @@ def page_funeral_detail(out, x, items):
         ld["telephone"] = x["tel"]
     write(out, path, layout(path, title, desc, body,
                             crumbs=[("장례식장·화장장", "funeral/index.html"), (short, f"funeral/{sido_slug(x['sido'])}.html"), (x["name"], None)],
-                            jsonld=ld, depth=depth, noindex=x["closed"] or (not is_cre and not any(x["price"].values()) and not x["rooms"])))
+                            jsonld=ld, depth=depth, noindex=x["closed"] or (not is_cre and (REVIEW_MODE or sum(1 for v in x["price"].values() if v) < 3 or not x["rooms"]))))
 
 
 
