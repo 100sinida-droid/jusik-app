@@ -1042,6 +1042,8 @@ def prepare_seo(facs, groups):
                                  ["봉안당 추천", "납골당 추천", "저렴한 납골당", "가성비 납골당", "예산 납골당"]),
         "pages/ranking.html": ("전국 봉안당·납골당 순위 TOP 20", "편의시설·주차·가격·안치기간으로 매긴 전국 봉안당(납골당) 순위. 주차장 넓은 곳, 저렴한 곳, 오래 모실 수 있는 곳을 확인하세요.",
                                ["봉안당 순위", "납골당 순위", "좋은 납골당", "납골당 추천 순위", "유명한 납골당"]),
+        "funeral/cremation-fee.html": ("화장장 화장료 비교 · 관내·관외 요금과 가까운 화장장 찾기", f"전국 화장시설 {len(cr)}곳의 관내·관외 화장료를 비교하고, 고인 주소 시군구를 고르면 가까운 화장장과 예상 화장료를 바로 알려 드립니다.",
+                               ["화장장 비용", "화장 비용", "관외 화장료", "화장료", "화장장 예약", "화장장 가격", "관내 화장"]),
         "funeral/index.html": ("전국 장례식장·화장장 찾기 (비용·전화번호)", f"전국 장례식장 {len(fh):,}곳과 화장장 {len(cr)}곳의 빈소 사용료·안치료·화장료와 전화번호를 지역별로 비교하세요.",
                                ["장례식장", "장례식장 비용", "장례식장 가격", "화장장", "화장장 비용", "화장 비용", "장례식장 찾기"]),
         "feature/parking.html": ("주차장 있는 봉안당·납골당", "주차장을 갖춘 전국 봉안당(납골당)을 시도별로 모았습니다. 명절 참배 전에 주차 여건을 확인하세요.",
@@ -2777,7 +2779,7 @@ def page_funeral(out, items):
 <li><a href="{r}guides/sangjo-companies.html">국내 상조회사 현황: 등록업체·선수금 규모 큰 회사</a></li></ul></section>
 <section class="card"><h2>장례식장 비용, 이 정도가 보통입니다</h2><div class="stats">{stat}</div>
 <p class="small">각 장례식장의 가장 저렴한 상품을 모아 중간값을 구했습니다. 실제 비용은 빈소 크기, 조문객 수, 장례 기간에 따라 크게 달라집니다.</p></section>
-<section class="card" id="crematorium"><h2>전국 화장시설 {len(cr)}곳</h2><div class="actions">{map_btn(r, "c", None, "화장장 지도로 보기")}</div>
+<section class="card" id="crematorium"><h2>전국 화장시설 {len(cr)}곳</h2><div class="actions">{map_btn(r, "c", None, "화장장 지도로 보기")}<a class="btn primary" href="{r}funeral/cremation-fee.html">우리 집 주소로 화장료 찾기</a></div>
 <p class="small">화장료는 고인의 주소지가 그 지역이면(관내) 저렴하고, 다른 지역이면(관외) 몇 배 비쌉니다. 화장 예약은 <a href="https://www.15774129.go.kr" target="_blank" rel="noopener">e하늘 장사정보시스템</a>에서 합니다.</p>
 <div class="table-wrap"><table class="list"><thead><tr><th>화장시설</th><th class="hide-sm">지역</th><th class="num">화장로</th><th class="num">관내 요금</th><th class="num">관외 요금</th><th class="hide-sm">전화</th></tr></thead><tbody>{crow}</tbody></table></div></section>
 {src}
@@ -3501,6 +3503,126 @@ def page_mubinso(out, items):
                                               crumbs=[("장례식장·화장장", "funeral/index.html"), ("무빈소 장례식장 찾기", None)], depth=depth))
 
 
+METRO_SIDO = ("서울특별시", "부산광역시", "대구광역시", "인천광역시", "광주광역시", "대전광역시", "울산광역시", "세종특별자치시", "제주특별자치도")
+
+
+def _cre_city(x):
+    """주민 요금(관내) 범위: 특별시·광역시·세종·제주는 시도 전체, 도는 시·군 단위."""
+    if x["sido"] in METRO_SIDO:
+        return x["sido"]
+    return (x["sigungu"] or "").split()[0] if x["sigungu"] else ""
+
+
+# 공식 안내로 직접 확인한 화장료 (2023 가격자료보다 우선). also = 관내 요금을 함께 받는 다른 시
+CRE_OVERRIDE = {
+    "서울시립승화원": {"in": 120000, "out": 1000000, "also": ["고양시", "파주시"]},   # 서울시설공단 화장 사용료 안내, 2026-12-20 확인
+    "서울추모공원": {"in": 120000, "out": 1000000, "also": ["고양시", "파주시"]},
+}
+
+
+def page_cremation_fee(out, items):
+    """화장장 화장료 비교·주소지별 화장료 찾기 (funeral/cremation-fee.html)"""
+    cr = []
+    for x in items:
+        if x["kind"] != "화장시설" or x["closed"]:
+            continue
+        y = dict(x)
+        ov = CRE_OVERRIDE.get(y["name"])
+        if ov:
+            y["cre_in"], y["cre_out"] = ov["in"], ov["out"]
+        # 관외 요금이 관내 요금과 같거나 낮게 적힌 자료는 잘못 적혔을 가능성이 커서 '확인 필요'로 둔다 (예: 서울추모공원 2023 자료)
+        if y["cre_in"] and y["cre_out"] and y["cre_out"] <= y["cre_in"]:
+            y["cre_out"] = None
+        cr.append(y)
+    if not cr:
+        return
+    depth = 1
+    r = rel(depth)
+    priced = [x for x in cr if x["cre_in"] and x["cre_out"]]
+    med_in = _median([x["cre_in"] for x in priced])
+    med_out = _median([x["cre_out"] for x in priced])
+    ratios = sorted(round(x["cre_out"] / x["cre_in"], 1) for x in priced if x["cre_in"])
+    ratio_med = ratios[len(ratios) // 2] if ratios else None
+    furn = sum(x["furnace"] or 0 for x in cr)
+    cheap_out = sorted(priced, key=lambda x: x["cre_out"])[:10]
+    dear_out = sorted(priced, key=lambda x: -x["cre_out"])[:5]
+    # 지역별 표
+    groups = OrderedDict()
+    for x in cr:
+        groups.setdefault(x["sido"], []).append(x)
+    srows = []
+    for sido, v in groups.items():
+        pv = [x for x in v if x["cre_in"]]
+        srows.append(f'<tr><td><a href="{r}funeral/{sido_slug(sido)}.html#crematorium">{E(SIDO_SHORT.get(sido, sido))}</a></td><td class="num">{len(v)}곳</td>'
+                     f'<td class="num">{sum(x["furnace"] or 0 for x in v)}기</td>'
+                     f'<td class="num">{fmt_won(min(x["cre_in"] for x in pv)) if pv else "–"}</td>'
+                     f'<td class="num">{fmt_won(min(x["cre_out"] for x in v if x["cre_out"])) if any(x["cre_out"] for x in v) else "–"}</td></tr>')
+    def row(x):
+        return (f'<tr><td><a href="{r}{funeral_url(x)}">{E(x["name"])}</a><span class="small muted" style="display:block">{E(SIDO_SHORT.get(x["sido"], x["sido"]))} {E(x["sigungu"])}</span></td>'
+                f'<td class="num">{fmt_won(x["cre_in"])}</td><td class="num"><b>{fmt_won(x["cre_out"])}</b></td><td class="num hide-sm">{x["furnace"] or "–"}기</td></tr>')
+    cheap_tbl = "".join(row(x) for x in cheap_out)
+    # 도구용 데이터
+    data = []
+    for x in cr:
+        g = _fn_geo(x)
+        data.append({"n": x["name"], "u": funeral_url(x), "s": x["sido"], "c": _cre_city(x), "x": (CRE_OVERRIDE.get(x["name"]) or {}).get("also", []), "i": x["cre_in"] or 0, "o": x["cre_out"] or 0,
+                     "f": x["furnace"] or 0, "t": x["tel"], "la": g["la"] if g else None, "lo": g["lo"] if g else None})
+    sgg_json = json.dumps([{"s": g["s"], "n": g["n"], "la": g["la"], "lo": g["lo"]} for g in SGG], ensure_ascii=False, separators=(",", ":"))
+    cre_json = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    metro_js = json.dumps(list(METRO_SIDO), ensure_ascii=False)
+    sido_opts = "".join(f'<option value="{E(sd)}">{E(sd)}</option>' for sd in SIDO)
+    rlink = f"{r}"
+    script = """<script>(function(){
+var C=JSON.parse(document.getElementById('cf-data').textContent),G=JSON.parse(document.getElementById('cf-sgg').textContent),M=%s;
+var sd=document.getElementById('cf-sido'),sg=document.getElementById('cf-sgg-sel'),out=document.getElementById('cf-out'),R=%s;
+function won(n){if(!n)return'문의';var m=n/10000;return(m>=100||m%%1===0?Math.round(m).toLocaleString():m.toFixed(1))+'만 원'}
+function km(a,b,c,d){var p=Math.PI/180,x=(c-a)*p,y=(d-b)*p,h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*p)*Math.cos(c*p)*Math.sin(y/2)*Math.sin(y/2);return 12742*Math.asin(Math.sqrt(h))}
+function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+sd.addEventListener('change',function(){sg.innerHTML='<option value="">시군구를 고르세요</option>'+G.filter(function(g){return g.s===sd.value}).map(function(g){return'<option>'+esc(g.n)+'</option>'}).join('');out.innerHTML=''});
+sg.addEventListener('change',run);
+function run(){var g=G.filter(function(x){return x.s===sd.value&&x.n===sg.value})[0];if(!g){out.innerHTML='';return}
+var city=M.indexOf(g.s)>=0?g.s:g.n.split(' ')[0];
+var L=C.map(function(x){var d=(x.la!=null)?km(g.la,g.lo,x.la,x.lo):null;var home=(x.c===city)||(M.indexOf(g.s)>=0&&x.s===g.s)||(x.x&&x.x.indexOf(city)>=0);return{x:x,d:d,h:home}}).filter(function(o){return o.h||(o.d!=null&&o.d<=80)});
+L.sort(function(a,b){if(a.h!==b.h)return a.h?-1:1;return(a.d==null?999:a.d)-(b.d==null?999:b.d)});
+L=L.slice(0,8);
+if(!L.length){out.innerHTML='<p>80km 안에 화장시설 자료가 없습니다. 아래 지역별 표를 보세요.</p>';return}
+var rows=L.map(function(o){var x=o.x,fee=o.h?x.i:x.o;return'<tr><td><a href="'+R+x.u+'">'+esc(x.n)+'</a><span class="small muted" style="display:block">'+(o.h?'<b>주민 요금 대상일 가능성 높음</b>':'다른 지역 요금')+(o.d!=null?' · 약 '+Math.round(o.d)+'km':'')+'</span></td><td class="num"><b>'+won(fee)+'</b></td><td class="num hide-sm">'+won(x.i)+' / '+won(x.o)+'</td><td class="hide-sm">'+(x.t?'<a href="tel:'+esc(x.t.replace(/[^0-9+]/g,''))+'">'+esc(x.t)+'</a>':'–')+'</td></tr>'}).join('');
+out.innerHTML='<p>고인 주소가 <b>'+esc(g.s+' '+g.n)+'</b>일 때 가까운 화장시설입니다.</p><div class="table-wrap"><table class="list"><thead><tr><th>화장시설</th><th class="num">예상 화장료(대인)</th><th class="num hide-sm">관내 / 관외</th><th class="hide-sm">전화</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="small muted">예상 화장료는 시설이 있는 시(특별시·광역시·세종·제주는 시도 전체)와 고인 주소가 같으면 관내 요금, 다르면 관외 요금으로 잡았습니다. 지자체끼리 공동 이용 협약을 맺어 이웃 지역도 관내 요금을 받는 곳이 있고, 반대로 조건을 더 두는 곳도 있으니 예약 전에 시설에 확인하세요.</p>'}
+})();</script>""" % (metro_js, json.dumps(rlink))
+    faq = [
+        ("관내 화장료와 관외 화장료는 무엇이 다른가요?", "화장료는 고인의 주민등록 주소를 기준으로 정합니다. 화장시설을 운영하는 지자체 주민이면 관내 요금, 다른 지역 주민이면 관외 요금을 냅니다. 공설 화장시설은 지역 주민이 세금으로 지은 시설이라 관외 요금을 몇 배 높게 받습니다." + (f" 이 자료에서 관외 요금은 관내 요금의 중간값 기준 약 {ratio_med}배입니다." if ratio_med else "")),
+        ("이웃 지역 주민도 관내 요금을 받을 수 있나요?", "지자체끼리 화장시설을 함께 쓰기로 협약한 곳은 이웃 지역 주민도 관내 요금을 받습니다. 예를 들어 서울시설공단 화장시설은 서울뿐 아니라 고양·파주 시민도 관내 요금 대상이라고 안내합니다. 주소지 거주 기간 같은 조건이 붙기도 하니 예약 전에 시설에 물어보세요."),
+        ("우리 지역 화장장 예약이 꽉 차면 어떻게 하나요?", "e하늘 장사정보시스템에서 다른 날짜나 이웃 지역 화장시설의 빈자리를 찾을 수 있습니다. 다른 지역 시설을 쓰면 관외 요금이 붙으니, 위 도구에서 가까운 시설의 관외 요금을 먼저 비교해 보세요. 장례식장이나 상조회사가 예약을 대신 해 주는 경우가 많습니다."),
+        ("화장 예약은 어디서 하나요?", "보건복지부가 운영하는 e하늘 장사정보시스템(15774129.go.kr)에서 합니다. 사망진단서(또는 시체검안서)가 있어야 예약을 확정할 수 있고, 장례식장에서 대신 예약해 주기도 합니다."),
+        ("화장료 말고 더 드는 비용이 있나요?", "화장시설에 따라 유족대기실·분향실 사용료, 유골함 구입비가 따로 듭니다. 화장 뒤 봉안당이나 수목장에 모시면 그 사용료와 관리비가 더해집니다."),
+    ]
+    faq_html = "".join(f"<details><summary>{E(q)}</summary><p>{E(a)}</p></details>" for q, a in faq)
+    body = f"""<header class="page-head"><h1>화장장 화장료 비교 · 관내·관외 요금</h1>
+<p class="lead">전국 공설·사설 화장시설 {len(cr)}곳(화장로 {furn}기)의 대인 화장료를 정리했습니다. 고인 주소지 시군구를 고르면 가까운 화장시설과 내야 할 화장료를 바로 보여 드립니다.</p>
+<div class="stats"><div class="stat"><span class="stat-label">관내 화장료 중간값</span><span class="stat-value">{fmt_won(med_in)}</span></div>
+<div class="stat"><span class="stat-label">관외 화장료 중간값</span><span class="stat-value">{fmt_won(med_out)}</span></div>
+{f'<div class="stat"><span class="stat-label">관외가 관내보다</span><span class="stat-value">약 {ratio_med}배</span></div>' if ratio_med else ''}</div></header>
+<section class="card"><h2>{icon("map")}고인 주소로 화장료 찾기</h2>
+<form class="tool-form" onsubmit="return false">
+<label>고인 주소 시도<select id="cf-sido"><option value="">시도를 고르세요</option>{sido_opts}</select></label>
+<label>시군구<select id="cf-sgg-sel"><option value="">먼저 시도를 고르세요</option></select></label></form>
+<div id="cf-out" class="tool-out" aria-live="polite"></div>
+<script type="application/json" id="cf-data">{cre_json}</script><script type="application/json" id="cf-sgg">{sgg_json}</script>
+{script}</section>
+<section class="card"><h2>지역별 화장시설과 가장 낮은 화장료</h2>
+<div class="table-wrap"><table class="list"><thead><tr><th>지역</th><th class="num">시설</th><th class="num">화장로</th><th class="num">관내 최저</th><th class="num">관외 최저</th></tr></thead><tbody>{"".join(srows)}</tbody></table></div>
+<p class="small">지역 이름을 누르면 그 지역 화장시설의 주소·전화번호·주차 정보로 갑니다.</p></section>
+<section class="card"><h2>관외 화장료가 낮은 화장시설 10곳</h2>
+<p>사는 지역 화장장 예약이 어렵거나 이웃 지역 시설이 더 가까울 때 참고하세요. 관외 요금 기준으로 낮은 순입니다.</p>
+<div class="table-wrap"><table class="list"><thead><tr><th>화장시설</th><th class="num">관내</th><th class="num">관외</th><th class="num hide-sm">화장로</th></tr></thead><tbody>{cheap_tbl}</tbody></table></div>
+<p class="small muted">관외 요금이 가장 높은 곳은 {", ".join(f"{E(x['name'])}({fmt_won(x['cre_out'])})" for x in dear_out)}입니다.</p></section>
+<section class="card"><h2>자주 묻는 질문</h2>{faq_html}</section>
+<section class="card"><h2>자료 출처</h2><p class="small">한국장례문화진흥원 장사시설 가격정보(2023-06-01 기준)의 화장시설 {len(cr)}곳 자료입니다. 서울시립승화원과 서울추모공원은 서울시설공단 화장 사용료 안내(2026-12 확인)의 금액으로 바꿔 넣었습니다. 화장료가 공개되지 않았거나 관외 요금이 관내보다 낮거나 같게 적혀 잘못된 것으로 보이는 {len(cr) - len(priced)}곳은 비교에서 뺐고 '–'로 표시했습니다. 요금은 조례 개정으로 바뀔 수 있으니 예약 전에 <a href="https://www.15774129.go.kr" target="_blank" rel="noopener">e하늘 장사정보시스템</a>이나 시설에 확인하세요. 소인(어린이)·개장유골·사산아 요금은 이 표에 없습니다.</p></section>
+{guide_links(depth, ["ehaneul-guide", "procedure-after-cremation", "cheap-funeral"], "화장 전후에 함께 보세요")}"""
+    write(out, "funeral/cremation-fee.html", layout("funeral/cremation-fee.html", "화장장 화장료 비교 · 관내·관외 요금과 가까운 화장장 찾기", "화장장 화장료 비교", body,
+                                                    crumbs=[("장례식장·화장장", "funeral/index.html"), ("화장료 비교", None)], depth=depth))
+
+
 def page_cost(out, facs):
     depth = 1
     body = f"""<header class="page-head"><h1>봉안당 총비용 계산기</h1><p class="lead">봉안당 비용은 처음 내는 사용료만으로 끝나지 않습니다. 관리비와 기간 연장 비용까지 더해 「몇 년 모시면 모두 얼마」인지 시설끼리 비교해 보세요.</p></header>
@@ -3959,7 +4081,7 @@ def keyword_links():
              ("경기도 납골당", region_url("경기도")), ("인천 봉안당", region_url("인천광역시")), ("부산 납골당", region_url("부산광역시")),
              ("대구 납골당", region_url("대구광역시")), ("충남 봉안당", region_url("충청남도")), ("경남 납골당", region_url("경상남도")),
              ("주차 되는 납골당", "feature/parking.html"), ("장례식장 비용", "funeral/index.html"), ("서울 장례식장", "funeral/seoul.html"),
-             ("경기도 장례식장", "funeral/gyeonggi.html"), ("화장장 비용", "funeral/index.html#crematorium"), ("화장 예약 방법", "guides/ehaneul-guide.html"),
+             ("경기도 장례식장", "funeral/gyeonggi.html"), ("화장장 비용", "funeral/cremation-fee.html"), ("화장 예약 방법", "guides/ehaneul-guide.html"),
              ("장례 절차", "guides/procedure-after-cremation.html"), ("봉안당 고르는 법", "guides/how-to-choose.html"), ("수목장·자연장", "guides/natural-burial.html"),
              ("봉안당이란", "guides/what-is-bongandang.html"), ("납골당 단별 가격", "guides/what-is-bongandang.html"), ("납골당 계약 주의사항", "guides/contract-checklist.html"), ("봉안당 안치기간", "guides/enshrinement-period.html"), ("지방 쓰는 법", "tools/jibang.html"), ("축문 쓰는 법", "tools/chukmun.html"), ("49재 계산", "tools/49jae.html"), ("부고 문자 양식", "tools/bugo.html"), ("부의금 얼마", "tools/index.html#bueui"), ("부의금 봉투 쓰는 법", "tools/bueui.html"), ("기일 계산기", "tools/gijil.html"), ("제사 날짜 계산", "tools/gijil.html"), ("조문 위로 문자", "tools/condolence-msg.html"), ("장례 후 할 일", "tools/after-death.html"), ("사망신고 기한", "tools/after-death.html"), ("서울 근교 납골당", "feature/near.html#near-seoul"), ("납골당 비용 계산", "feature/cost.html"), ("명절 성묘 안내", "feature/holiday.html"), ("2027 설 성묘", "feature/seollal.html"), ("봉안당 지도", "feature/map.html"), ("장례식장 지도", "feature/map.html"), ("설 차례상", "guides/seollal-charye.html"), ("저렴한 장례 방법", "guides/cheap-funeral.html"), ("장례비 지원금", "guides/funeral-support.html"), ("무빈소 장례", "guides/small-funeral.html"), ("무빈소 장례식장 찾기", "funeral/mubinso.html"), ("무빈소 장례 문의", "guides/funeral-help-desk.html"), ("공영장례", "guides/funeral-help-desk.html"), ("상조회사 비교", "guides/sangjo-compare.html"), ("국내 상조회사 순위", "guides/sangjo-companies.html"), ("상조 해지 환급", "guides/sangjo-cancel.html")]
     return ('<section class="block"><div class="block-head"><div><p class="eyebrow">KEYWORD</p><h2>많이 찾는 정보</h2></div></div><nav class="kw-links" aria-label="많이 찾는 정보">'
@@ -4266,7 +4388,7 @@ def seo_files(out):
         # 네이버 서치어드바이저에 제출하는 RSS (가이드 글 + 주요 페이지)
         now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%a, %d %b %Y %H:%M:%S +0900")
         items = [(g["title"], f"guides/{g['slug']}.html", g["description"]) for g in GUIDES]
-        for path in ("tools/funeral-cost.html", "tools/jesasang.html", "feature/price.html", "pages/recommend.html", "pages/ranking.html", "funeral/index.html", "region/index.html", "tools/index.html", "tools/jibang.html", "tools/chukmun.html", "tools/49jae.html", "tools/bugo.html", "tools/after-death.html", "feature/near.html", "feature/cost.html", "feature/holiday.html", "feature/seollal.html", "tools/gijil.html", "tools/bueui.html", "tools/condolence-msg.html", "funeral/mubinso.html"):
+        for path in ("tools/funeral-cost.html", "tools/jesasang.html", "feature/price.html", "pages/recommend.html", "pages/ranking.html", "funeral/index.html", "region/index.html", "tools/index.html", "tools/jibang.html", "tools/chukmun.html", "tools/49jae.html", "tools/bugo.html", "tools/after-death.html", "feature/near.html", "feature/cost.html", "feature/holiday.html", "feature/seollal.html", "tools/gijil.html", "tools/bueui.html", "tools/condolence-msg.html", "funeral/mubinso.html", "funeral/cremation-fee.html"):
             o = SEO_OVERRIDE.get(path, {})
             items.append((o.get("title", path), path, o.get("desc", "")))
         rss = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0"><channel>',
@@ -4941,6 +5063,7 @@ def build_site(facs):
     page_after_death(out)
     page_near(out, facs)
     page_mubinso(out, FUNERAL)
+    page_cremation_fee(out, FUNERAL)
     page_cost(out, facs)
     page_holiday(out, facs, groups)
     page_seollal(out, facs)
